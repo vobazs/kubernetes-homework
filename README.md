@@ -1,106 +1,88 @@
-# Multi-Component Cloud Native Application (Kubernetes & Helm Homework)
+# Kubernetes Homework - Two-Tier Web Application
 
 ## 1. Application Overview
 
-This project implements, containerizes, and deploys a two-tier cloud-native web application on Kubernetes, complete with automated load generation, Horizontal Pod Autoscaling (HPA), resource management, fault tolerance, and Helm packaging.
+This project is a two-tier web application running on Kubernetes in the `bxtq84` namespace.
 
-The application consists of three Kubernetes workloads running in the `bxtq84` namespace:
-* **Nginx Frontend (`nginx-frontend`):** Serves a static HTML user interface and acts as a reverse proxy, forwarding `/api/*` and `/health` requests to the Python backend via Kubernetes Service DNS. Exposed externally via a `NodePort` Service.
-* **Python Backend (`python-backend`):** A Flask-based HTTP API providing four endpoints (`/api/message`, `/api/info`, `/api/compute`, `/health`). Initially runs with 2 replicas and scales automatically between 2 and 5 replicas based on CPU utilization. Exposed internally via a `ClusterIP` Service.
-* **Python Load Generator (`python-load-generator`):** Runs from the **same Docker image** as the backend using `APP_MODE=load-generator`. Periodically sends concurrent HTTP requests to `/api/compute` on the backend Service, controlled entirely via a `ConfigMap`.
-
----
+Components:
+* **Nginx Frontend (`nginx-frontend`):** Serves a simple HTML page and forwards API requests (`/api/*`, `/health`) to the Python backend. Accessible from outside via a `NodePort` Service.
+* **Python Backend (`python-backend`):** A Flask API with four endpoints (`/api/message`, `/api/info`, `/api/compute`, `/health`). Starts with 2 replicas and scales between 2 and 5 replicas using HPA. Accessible inside the cluster via a `ClusterIP` Service.
+* **Python Load Generator (`python-load-generator`):** Uses the same Docker image as the backend (`APP_MODE=load-generator`). Sends requests to `/api/compute` to create CPU load. Its settings come from a `ConfigMap`.
 
 ## 2. Architecture
 
 ```mermaid
 flowchart TD
-    Client["Browser / HTTP Client"] -->|"HTTP :31459 (NodePort)"| NginxSvc["Service: nginx-frontend\n(NodePort :80 -> :31459)"]
-    NginxSvc --> NginxPod["Deployment: nginx-frontend\n(1 replica)"]
-    NginxCM["ConfigMap: nginx-config\n(nginx.conf, index.html)"] -.->|mounted volume| NginxPod
+    User["Browser / Client"] -->|"NodePort :31459"| NginxSvc["nginx-frontend Service (NodePort)"]
+    NginxSvc --> Nginx["nginx-frontend (1 replica)"]
+    NginxCM["nginx-config ConfigMap"] -.-> Nginx
 
-    NginxPod -->|"HTTP via Service DNS\nhttp://python-backend:8080"| PySvc["Service: python-backend\n(ClusterIP :8080 -> :5000)"]
-    LoadGenPod["Deployment: python-load-generator\n(1 replica, APP_MODE=load-generator)"] -->|"HTTP via Service DNS\nhttp://python-backend:8080/api/compute"| PySvc
-    LoadGenCM["ConfigMap: load-generator-config"] -.->|envFrom| LoadGenPod
+    Nginx -->|"http://python-backend:8080"| PySvc["python-backend Service (ClusterIP)"]
+    LoadGen["python-load-generator (1 replica)"] -->|"http://python-backend:8080/api/compute"| PySvc
+    LoadGenCM["load-generator-config ConfigMap"] -.-> LoadGen
 
-    PySvc --> PyPods["Deployment: python-backend\n(2-5 replicas, APP_MODE=server)"]
-    HPA["HPA: python-hpa\n(min: 2, max: 5, target CPU: 50%)"] -.->|scales| PyPods
+    PySvc --> Py["python-backend (2-5 replicas)"]
+    HPA["python-hpa (CPU target: 50%)"] -.-> Py
 ```
 
-All components reside inside the `bxtq84` namespace. Both Nginx and the load generator communicate strictly with the `python-backend` Service DNS name (`http://python-backend:8080`), never with hardcoded Pod IP addresses.
-
----
+All components run in the `bxtq84` namespace. Both Nginx and the load generator talk to the Python backend using its Kubernetes Service DNS name (`python-backend:8080`).
 
 ## 3. Docker Image Creation
 
-Both the Python backend and the load generator share a single Docker image built from `python-app/Dockerfile`. The runtime behavior is selected via the `APP_MODE` environment variable (`server` or `load-generator`).
+One Docker image is used for both the backend (`APP_MODE=server`) and the load generator (`APP_MODE=load-generator`).
 
-### Build and Push Image (v1.0)
+Build and push version 1.0:
 ```bash
 cd python-app
 docker build -t vobazs/python-homework:1.0 .
 docker push vobazs/python-homework:1.0
 ```
 
-### Build Updated Image for Rolling Update Test (v2.0)
-After modifying the JSON response of `/api/message` in `python-app/app.py`:
+Build version 2.0 for the rolling update test (after changing `/api/message` in `app.py`):
 ```bash
 docker build -t vobazs/python-homework:2.0 .
 docker push vobazs/python-homework:2.0
 ```
 
----
+## 4. Kubernetes Deployment
 
-## 4. Kubernetes Deployment (Raw Manifests)
-
-Create the namespace and apply all raw manifests located in the `k8s/` directory:
-
+Create the namespace and apply the manifests from the `k8s/` folder:
 ```bash
 kubectl create namespace bxtq84
 kubectl apply -f k8s/
-```
-
-Verify that all Pods, Services, ConfigMaps, and the HPA are running:
-```bash
 kubectl get all -n bxtq84
-kubectl get hpa -n bxtq84
 ```
 
-Access the application in a browser or via `curl`:
+Test the endpoints:
 ```bash
-curl http://TODO_NODE_IP:31459/
-curl http://TODO_NODE_IP:31459/api/message
-curl http://TODO_NODE_IP:31459/api/info
-curl "http://TODO_NODE_IP:31459/api/compute?seconds=3"
+curl http://<KUBERNETES-NODE-IP>:31459/
+curl http://<KUBERNETES-NODE-IP>:31459/api/message
+curl http://<KUBERNETES-NODE-IP>:31459/api/info
+curl "http://<KUBERNETES-NODE-IP>:31459/api/compute?seconds=3"
 ```
-
----
 
 ## 5. Load Generation
 
-The load generator is deployed as a separate Deployment (`python-load-generator`) running the same container image with `APP_MODE=load-generator`. It uses Python's `requests` library and `concurrent.futures.ThreadPoolExecutor` to send concurrent requests to `/api/compute`.
-
-All workload parameters are externalized in `load-generator-config` ConfigMap and injected via `envFrom`:
+The load generator sends parallel HTTP requests to `/api/compute` using `requests` and `ThreadPoolExecutor`. Its parameters are stored in `load-generator-config`:
 
 | Parameter | Description | Initial Value |
 | :--- | :--- | :--- |
-| `BACKEND_URL` | Internal Kubernetes Service URL of the Python backend | `http://python-backend:8080` |
-| `REQUEST_INTERVAL` | Delay between request batches (seconds) | `1` |
-| `COMPUTE_DURATION` | Duration of each CPU calculation request (seconds) | `5` |
-| `CONCURRENT_REQUESTS` | Number of parallel requests sent per batch | `3` |
+| `BACKEND_URL` | Python backend Service URL | `http://python-backend:8080` |
+| `REQUEST_INTERVAL` | Wait time between batches (seconds) | `1` |
+| `COMPUTE_DURATION` | Calculation time per request (seconds) | `5` |
+| `CONCURRENT_REQUESTS` | Parallel requests per batch | `3` |
 
-### Load Experiments
-Because environment variables sourced from a ConfigMap are not dynamically reloaded in running containers, the Deployment is restarted after every ConfigMap change (`kubectl rollout restart deployment/python-load-generator -n bxtq84`):
+After changing the ConfigMap, restart the deployment so the new values take effect:
+```bash
+kubectl rollout restart deployment/python-load-generator -n bxtq84
+```
 
-* **Low Load:** `REQUEST_INTERVAL=5`, `COMPUTE_DURATION=1`, `CONCURRENT_REQUESTS=1` → Low CPU usage, backend stays at 2 replicas. 
-* **Medium Load:** `REQUEST_INTERVAL=1`, `COMPUTE_DURATION=5`, `CONCURRENT_REQUESTS=3` → Moderate CPU increase. 
-* **High Load:** `REQUEST_INTERVAL=1`, `COMPUTE_DURATION=10`, `CONCURRENT_REQUESTS=10` → High CPU usage exceeding 50% of requested CPU, triggering HPA scale-up. 
-
----
+Experiments:
+* **Low load:** `REQUEST_INTERVAL=5`, `COMPUTE_DURATION=1`, `CONCURRENT_REQUESTS=1`
+* **Medium load:** `REQUEST_INTERVAL=1`, `COMPUTE_DURATION=5`, `CONCURRENT_REQUESTS=3`
+* **High load:** `REQUEST_INTERVAL=1`, `COMPUTE_DURATION=10`, `CONCURRENT_REQUESTS=10`
 
 ## 6. Resource Management
-
-All three Deployments explicitly define CPU and memory requests and limits:
 
 | Component | CPU Request | CPU Limit | Memory Request | Memory Limit |
 | :--- | :--- | :--- | :--- | :--- |
@@ -108,115 +90,93 @@ All three Deployments explicitly define CPU and memory requests and limits:
 | `nginx-frontend` | `50m` | `250m` | `64Mi` | `128Mi` |
 | `python-load-generator` | `50m` | `200m` | `64Mi` | `128Mi` |
 
-Resource consumption is monitored with `kubectl top pods -n bxtq84` and `kubectl top nodes`.
+Monitoring commands: `kubectl top pods -n bxtq84` and `kubectl top nodes`.
 
-### Key Concepts
-1. **Difference between CPU requests and CPU limits:** A **request** is the minimum amount of CPU guaranteed to a container and is used by the Kubernetes scheduler to decide which node can fit the Pod. A **limit** is the hard upper ceiling on how much CPU the container is allowed to use.
-2. **Exceeding the CPU limit:** CPU is a compressible resource. If a container tries to use more CPU than its limit, the Linux kernel (via cgroups) **throttles** the container's CPU time. The container slows down, but it is **not** terminated.
-3. **Exceeding the memory limit:** Memory is an incompressible resource. If a container exceeds its memory limit, the kernel's Out-Of-Memory (OOM) killer terminates the container process (`OOMKilled`, exit code `137`), and Kubernetes restarts the container according to its restart policy.
-4. **Why CPU requests are important for HPA:** HPA calculates percentage-based CPU utilization relative to the container's **CPU request** (`current CPU usage / CPU request * 100%`). Without a defined CPU request, HPA cannot compute utilization percentages and will fail to scale.
-5. **Highest CPU consumer during high load:** The **`python-backend`** Pods consume the most CPU because they execute the CPU-intensive prime number calculations, whereas Nginx only proxies traffic and the load generator mostly waits on network I/O.
-
----
+* **CPU requests vs. limits:** A request is the minimum CPU guaranteed to a container (used to place the Pod on a node). A limit is the maximum CPU the container can use.
+* **Exceeding the CPU limit:** The container is slowed down (throttled), but it is not stopped or restarted.
+* **Exceeding the memory limit:** The container is killed (`OOMKilled`) and Kubernetes restarts it.
+* **Why CPU requests matter for HPA:** HPA calculates CPU usage as a percentage of the CPU request. Without a CPU request, HPA cannot calculate utilization and will not scale.
+* **Highest CPU consumer:** `python-backend` uses the most CPU during high load because it runs the prime number calculations.
 
 ## 7. Horizontal Pod Autoscaling (HPA)
 
-The `python-hpa` resource (`autoscaling/v2`) monitors `python-backend` and maintains between **2** (`minReplicas`) and **5** (`maxReplicas`) replicas, targeting **50% average CPU utilization**.
+`python-hpa` (`autoscaling/v2`) scales `python-backend` between **2** and **5** replicas with a target of **50%** average CPU utilization.
 
-### Relationship Between CPU Requests, Utilization, and HPA Scaling
-Each `python-backend` Pod requests `100m` CPU. A 50% utilization target corresponds to `50m` average CPU usage per Pod. When the load generator drives actual CPU consumption well above `50m` per Pod (e.g., `250m`, which is 250% of the `100m` request), HPA calculates the desired replica count using:
+**How CPU requests, utilization, and HPA work together:**
+Each backend Pod requests `100m` CPU, so 50% target means `50m` average CPU per Pod. When high load pushes CPU usage above 50%, HPA adds more Pods (up to 5) to share the load. When the load drops below 50%, HPA waits a few minutes to be sure the load stays low, then scales back down to 2 replicas.
 
-`desiredReplicas = ceil[ currentReplicas * ( currentMetricValue / desiredMetricValue ) ]`
+## 8. Fault Tolerance
 
-HPA scales the Deployment up (capped at `maxReplicas: 5`). Once load is reduced and average CPU usage drops below 50%, HPA waits for its stabilization window (default 5 minutes) to prevent flapping, then gradually scales the Deployment back down to `minReplicas: 2`.
+Deleting a `python-backend` Pod or the `nginx-frontend` Pod manually causes Kubernetes to automatically create a replacement Pod. The backend stays available during deletion because of the second replica.
 
----
+* **Deployment:** Manages the application state, replica count, and updates by controlling ReplicaSets.
+* **ReplicaSet:** Makes sure the required number of Pod copies are always running.
+* **Service:** Gives a fixed internal DNS name and IP address and sends traffic to healthy Pods.
+* **Why deleting a Pod does not break the app:** The ReplicaSet notices a Pod is missing and immediately starts a new one. The Service only sends traffic to ready Pods.
+* **Effect on HPA when a Python Pod is deleted:** The HPA target replica count stays the same. The ReplicaSet simply recreates the deleted Pod to keep the current target count.
 
-## 8. Fault Tolerance and Application Recovery
+## 9. Helm
 
-Manual Pod deletion tests were performed on both `python-backend` and `nginx-frontend`:
-* Deleting one `python-backend` Pod caused Kubernetes to immediately spin up a replacement Pod while the remaining replica continued serving requests without downtime.
-* Deleting the single `nginx-frontend` Pod caused Kubernetes to recreate it automatically, restoring frontend access within seconds.
+All Kubernetes resources are packaged in `helm/webapp/` and configured through `values.yaml`.
 
-### Key Concepts
-* **Role of a Deployment:** Declaratively manages the desired state of an application (image version, replica count, rolling updates, rollbacks) by creating and managing ReplicaSets.
-* **Role of a ReplicaSet:** Continuously ensures that the exact specified number of identical Pod replicas are running at any given time.
-* **Role of a Service:** Provides a stable virtual IP address, DNS name, and load balancing across a dynamic set of Pods selected by labels, decoupling clients from ephemeral Pod IPs.
-* **Why deleting a Pod does not permanently break the application:** Pods are ephemeral. When a Pod is deleted, the ReplicaSet controller detects that the current count is below the desired count and immediately schedules a new Pod. The Service automatically updates its endpoints to route traffic only to healthy, ready Pods.
-* **Effect on HPA replica count when a Python Pod is deleted:** Deleting a Pod does **not** change the HPA's desired replica count (unless remaining Pods experience a sustained CPU spike that triggers scale-up). The ReplicaSet immediately recreates the deleted Pod to match the target replica count set by the HPA.
-
----
-
-## 9. Helm Chart and Automated Deployment
-
-All Kubernetes resources are packaged into a parameterized Helm chart located in `helm/webapp/`, with all required settings configurable via `values.yaml`.
-
-### Validation & Rendering
+Validate and check templates:
 ```bash
 helm lint ./helm/webapp
 helm template webapp ./helm/webapp --namespace bxtq84
 ```
 
-### Install / Upgrade via Script
+Install or upgrade using the script:
 ```bash
 chmod +x deploy.sh
 ./deploy.sh
 ```
-The script checks for Helm, executes `helm upgrade --install webapp ./helm/webapp --namespace bxtq84 --create-namespace`, and prints the release status.
 
-### Inspect Release
+Check release status:
 ```bash
 helm list -n bxtq84
 helm status webapp -n bxtq84
 helm get values webapp -n bxtq84
 ```
 
-### Uninstall
+Uninstall:
 ```bash
 helm uninstall webapp -n bxtq84
 ```
-**What is removed and what happens to the namespace:** `helm uninstall` removes all Kubernetes resources managed by the chart (all Deployments, Services, ConfigMaps, and the HPA) along with the Helm release metadata. However, **Helm does not delete the namespace itself** (`bxtq84` remains intact even if it was created with `--create-namespace`), allowing the application to be cleanly redeployed anytime using `./deploy.sh`.
 
----
+**What happens on uninstall:** `helm uninstall` removes all resources created by the chart (Deployments, Services, ConfigMaps, HPA). The `bxtq84` namespace is **not** deleted, so the app can be installed again anytime with `./deploy.sh`.
 
 ## 10. Test Results
 
-### 10.1 Working Nginx Frontend & Backend Communication (Tests 1, 2, 4)
-TODO
-![Nginx Frontend]()
+### 10.1 Nginx Frontend and Backend Communication
+!TODO
+![Nginx Frontend](screenshots/01-nginx-frontend.png)
 
-### 10.2 Load Balancing Across Backend Replicas (Tests 3, 5)
-Repeated calls to `/api/info` returning different Pod hostnames:
+### 10.2 Different Backend Hostnames (`/api/info`)
 ```text
-TODO
+!TODO
 ```
 
-### 10.3 Resource Consumption Under Load (Tests 6, 7)
-Output of `kubectl top pods -n bxtq84` and `kubectl top nodes` during low, medium, and high load:
+### 10.3 CPU Consumption Under Load
 ```text
-TODO
+!TODO
 ```
 
-### 10.4 HPA Scale-Up (Test 8)
-Output showing scaling from 2 up to 5 replicas:
+### 10.4 HPA Scale-Up (2 -> up to 5)
 ```text
-TODO
+!TODO
 ```
 
-### 10.5 HPA Scale-Down (Test 9)
-Output showing the Python backend returning to 2 replicas after reducing load:
+### 10.5 HPA Scale-Down (back to 2)
 ```text
-TODO
+!TODO
 ```
 
-### 10.6 Fault Tolerance & Updates (Tests 10, 11, 12, 13)
-Terminal outputs demonstrating Pod recovery after deletion, Nginx ConfigMap update, and Python v2.0 rolling update:
+### 10.6 Fault Tolerance and Updates
 ```text
-TODO
+!TODO
 ```
 
-### 10.7 Helm Installation, Upgrade & Uninstall (Tests 14, 15, 16)
-Terminal output of `./deploy.sh`, `helm list`, configuration upgrade, and `helm uninstall`:
+### 10.7 Helm Install, Upgrade, and Uninstall
 ```text
-TODO
+!TODO
 ```
