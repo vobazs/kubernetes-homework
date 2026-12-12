@@ -4,7 +4,7 @@
 
 This project is a two-tier web application running on Kubernetes in the `bxtq84` namespace.
 
-The repsoitory to the project: https://github.com/vobazs/kubernetes-homework.git
+The repository of the project: https://github.com/vobazs/kubernetes-homework.git
 
 Components:
 * **Nginx Frontend (`nginx-frontend`):** Serves a simple HTML page and forwards API requests (`/api/*`, `/health`) to the Python backend. Accessible from outside via a `NodePort` Service.
@@ -70,7 +70,7 @@ curl http://<KUBERNETES-NODE-IP>:31459/api/compute?seconds=3
 **Nginx Frontend and Backend Communication:**
 ![Nginx Frontend](screenshots/nginx_frontend.png)
 ````text
-In my case there was no external IP address, so i used port forwarding vis ssh so I could open the webpage on loaclhost.
+In my case there was no external IP address, so i used port forwarding via ssh so I could open the webpage on loaclhost.
 ````
 **Different Backend Hostnames (`/api/info`) and Replicas:**
 ![Different Backend](screenshots/api_info_repeated_call.png)
@@ -100,7 +100,7 @@ Experiments:
 * **Medium load:** `REQUEST_INTERVAL=1`, `COMPUTE_DURATION=5`, `CONCURRENT_REQUESTS=3`
 * **High load:** `REQUEST_INTERVAL=1`, `COMPUTE_DURATION=10`, `CONCURRENT_REQUESTS=10`
 
-The results of these ar experiments are presented in the next paragraph.
+The results of these experiments are presented in the next section.
 
 ## 6. Resource Management
 
@@ -140,21 +140,21 @@ Each backend Pod requests `100m` CPU, so 50% target means `50m` average CPU per 
 **HPA Scale-Up (2 -> up to 5):**
 ![CPU low load hpa](screenshots/low_load_hpa.png)
 ```text
-The config file was at first at a higher load so i had to downgrade it first, but unfortunately base don the average cpu loads it wouldn't go back to 2 replicas only 3.
+The config file was at first at a higher load so i had to lower it first, but based on the average CPU loads it wouldn't go back to 2 replicas only 3.
 ```
 ![CPU medium load hpa](screenshots/medium_load_hpa.png)
 ```text
-This image shows that the medium load already pushd up the numbers to 5.
+This image shows that the medium load already pushed up the numbers to 5.
 ```
 ![CPU high load hpa desc](screenshots/high_load_hpa_desc.png)
 ```text
-This image was taken after the high load, and it describes the hpa in my namespace, as we can see first I gowgraded then up and up again.
+This image was taken after the high load, and it describes the hpa in my namespace, as we can see first it scaled down, then up again.
 ```
 
 **HPA Scale-Down (back to 2):**
 ![hpa scale down](screenshots/hpa_scale_down.png)
 ```text
-We manually set the replica count back to 0 so is went back to the desired number of 2 replicas. After this I changed back the load to low.
+We manually set the replica count back to 0 so it went back to the desired number of 2 replicas. After this I changed back the load to low.
 ```
 
 ## 8. Fault Tolerance and Updates
@@ -172,12 +172,12 @@ Deleting a `python-backend` Pod or the `nginx-frontend` Pod manually causes Kube
 **Pod Recovery (Python & Nginx), Nginx ConfigMap Update, and Python v2.0 Rolling Update:**
 ![pod recovery](screenshots/pod_recovery.png)
 ```text
-Unfortunately i wasn't fast enoguh to capture the creation of the new pod, but we can see that the age is low enough.
+Unfortunately, I wasn't fast enoguh to capture the creation of the new pod, but we can see that the age is low enough.
 ```
 ![nginx rollout](screenshots/nginx_rollout.png)
 ![nginx frontend v2](screenshots/nginx_frontend_2.png)
 ```text
-I changed teh prarapgaph in the index.html and after the roullout it was live on the page.
+I changed the paragraph in index.html and after the roullout it was live on the page.
 ```
 ![image v2](screenshots/image_v2.png)
 ```text
@@ -219,21 +219,21 @@ helm uninstall webapp -n bxtq84
 **Helm Install, Upgrade, and Uninstall:**
 ![helm installation prep](screenshots/helm_prep.png)
 ```text
-First of all I removed the raw kubernetes manifest.
+First of all I removed the raw Kubernetes manifests.
 ```
 ![helm installation](screenshots/helm_installation.png)
 ```text
-The installation gave back everyting as it should be.
+The installation gave back everything as it should be.
 ```
 ![helm upgrade](screenshots/helm_upgrade.png)
 ```text
-I chenged the requestInterval count to 2 and upgraded it with helm.
+I changed the requestInterval value to 2 and upgraded it with helm.
 ```
 ![helm uninstall](screenshots/helm_uninstall.png)
 ```text
-The uninstall deleted all resources as inteded and left the namespace so then it could be reisntalled.
+The uninstall deleted all resources as intended and left the namespace so then it could be reinstalled.
 ```
 ![helm reinstall](screenshots/helm_reinstall.png)
 ```text
-After the uninstall I reinstalled it, but forget to set the load back so that the cluster wont be overloaded so I upgraded the file.
+After the uninstall I reinstalled it, but forgot to set the load back so that the cluster won't be overloaded so I upgraded the file.
 ```
