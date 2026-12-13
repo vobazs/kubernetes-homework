@@ -4,7 +4,7 @@
 
 This project is a two-tier web application running on Kubernetes in the bxtq84 namespace.
 
-The repository of the project: repo
+The repository of the project: https://github.com/vobazs/kubernetes-homework.git
 
 Components:
 - Nginx Frontend (nginx-frontend): Serves a simple HTML page and forwards API requests (/api/*, /health) to the Python backend. Accessible from outside via a NodePort Service.
